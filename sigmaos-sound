@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# sigmaos-sound — PipeWire/PulseAudio volume and device control for SigmaOS.
+# pavucontrol/KDE-volume-style CLI. Prefers wpctl (WirePlumber), falls back
+# to pactl. Read-only unless a set/mute/switch command is given.
+#
+# Commands:
+#   sigmaos-sound                     Show sinks, sources, and volumes
+#   sigmaos-sound volume [get|set N]  Default sink volume (0-150%)
+#   sigmaos-sound mute [toggle|get]   Default sink mute state
+#   sigmaos-sound sink ID|NAME        Set default output sink
+#   sigmaos-sound source ID|NAME      Set default input source
+#   sigmaos-sound outputs|inputs      List sinks / sources only
+#   -h, --help                        Show this help
+#
+# Exit code: 0 ok, 1 usage error, 2 no audio server detected.
+
+set -u
+
+PROG="sigmaos-sound"
+WPCTL="${SIGMAOS_SOUND_WPCTL:-wpctl}"
+PACTL="${SIGMAOS_SOUND_PACTL:-pactl}"
+
+C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'; C_DIM=$'\e[2m'
+C_GREEN=$'\e[32m'; C_RED=$'\e[31m'; C_YELLOW=$'\e[33m'
+[[ ! -t 1 ]] && { C_RESET=; C_BOLD=; C_DIM=; C_GREEN=; C_RED=; C_YELLOW=; }
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  (no args)              Show sinks, sources, volumes, default markers
+  volume [get|set N]     Default sink volume — get, or set to N percent (0-150)
+  mute [toggle|get]      Default sink mute — toggle or query
+  sink ID|NAME           Switch default output sink
+  source ID|NAME         Switch default input source
+  outputs                List output sinks only
+  inputs                 List input sources only
+  -h, --help             Show this help
+
+Backend: wpctl preferred, pactl fallback. Env overrides for testing:
+SIGMAOS_SOUND_WPCTL, SIGMAOS_SOUND_PACTL
+EOF
+}
+
+audio_backend() { # echoes wpctl|pactl|none
+    if command -v "$WPCTL" >/dev/null 2>&1; then echo wpctl
+    elif command -v "$PACTL" >/dev/null 2>&1; then echo pactl
+    else echo none; fi
+}
+
+vol_bar() { # $1=percent 0-150 -> bar string
+    local pct="${1%.*}" filled
+    (( pct < 0 )) && pct=0; (( pct > 150 )) && pct=150
+    filled=$(( pct * 10 / 150 ))
+    printf '%s%s%s %s%3d%%%s' "$C_GREEN" \
+        "$(printf '█%.0s' $(seq 1 $filled 2>/dev/null))" \
+        "$C_DIM$(printf '░%.0s' $(seq $((filled+1)) 10 2>/dev/null))$C_RESET" \
+        "" "$pct" ""
+}
+
+# Parse "wpctl status" sink/source lines. Real format indents devices under
+# section headers without branch glyphs:
+#    │  *   54. Speaker + Headphones [vol: 0.90 MUTED]
+#    │      51. HDMI / DisplayPort 3 Output [vol: 1.00]
+# Prints "id|name|vol_pct| MUTED|default_marker" per device.
+list_devices() { # $1=sinks|sources
+    "$WPCTL" status 2>/dev/null | awk -v want="$1" '
+        /Sinks:/    {sec="sinks";    next}
+        /Sources:/  {sec="sources";  next}
+        /^[ │]*[├└]─ / { sec=""; next }
+        sec==want && $0 ~ /^[ │]*\*?[ │]*[0-9]+\. / {
+            line=$0
+            vol=""; muted=""
+            if (match(line,/vol: [0-9.]+/)) {
+                v=substr(line,RSTART+5,RLENGTH-5)+0; vol=int(v*100+0.5)
+            }
+            if (line ~ /MUTED/) muted=" MUTED"
+            if (match(line,/[0-9]+\. /)) {
+                id=substr(line,RSTART,RLENGTH-2)
+                prefix=substr(line,1,RSTART-1)
+                def=(prefix ~ /\*/) ? "*" : " "
+                name=substr(line,RSTART+RLENGTH)
+                sub(/ \[.*/,"",name)
+                gsub(/^ +| +$/,"",name)
+                printf "%s|%s|%s|%s|%s\n", id, name, vol, muted, def
+            }
+        }'
+}
+
+print_table() { # $1=sinks|sources $2=label
+    local hdr
+    [[ "$1" == sinks ]] && hdr="OUTPUTS (sinks)" || hdr="INPUTS (sources)"
+    printf '\n%s%s%s\n' "$C_BOLD" "$hdr" "$C_RESET"
+    local found=0 id name vol muted def
+    while IFS='|' read -r id name vol muted def; do
+        [[ -z "$id" ]] && continue
+        found=1
+        local vtxt=""
+        [[ -n "$vol" ]] && vtxt="$(vol_bar "$vol")"
+        printf ' %s %-4s %-38s %s%s%s\n' \
+            "$def" "$id" "$name" "$vtxt" "$C_RED$muted$C_RESET" ""
+    done < <(list_devices "$1")
+    [[ $found -eq 0 ]] && printf '  %s(no %s detected)%s\n' "$C_DIM" "$1" "$C_RESET"
+}
+
+cmd_show() {
+    local be; be=$(audio_backend)
+    [[ "$be" == none ]] && { echo "$PROG: no wpctl or pactl found — is PipeWire/PulseAudio running?" >&2; return 2; }
+    if [[ "$be" == pactl ]]; then
+        pactl_info_fallback; return $?
+    fi
+    print_table sinks
+    print_table sources
+    return 0
+}
+
+pactl_info_fallback() {
+    echo "Backend: pactl (wpctl not found)"
+    pactl list sinks short 2>/dev/null | head -20
+    pactl list sources short 2>/dev/null | head -20
+    local vol
+    vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1)
+    [[ -n "$vol" ]] && echo "Default sink volume: $vol"
+    return 0
+}
+
+cmd_volume() {
+    local be; be=$(audio_backend)
+    [[ "$be" == wpctl ]] || { pactl_fallback_volume "$@"; return $?; }
+    case "${1:-get}" in
+        get|"")
+            local v
+            v=$("$WPCTL" get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -o '[0-9.]*' | head -1)
+            [[ -z "$v" ]] && { echo "$PROG: cannot read volume" >&2; return 1; }
+            printf '%d%%\n' "$(awk -v v="$v" 'BEGIN{printf "%.0f", v*100}')"
+            ;;
+        set)
+            local pct="${2:-}"
+            [[ "$pct" =~ ^[0-9]+$ ]] || { echo "Usage: $PROG volume set <0-150>" >&2; return 1; }
+            (( pct > 150 )) && { echo "Volume capped at 150%." >&2; pct=150; }
+            "$WPCTL" set-volume @DEFAULT_AUDIO_SINK@ "$((pct * 100 / 100))%" 2>/dev/null \
+                || "$WPCTL" set-volume @DEFAULT_AUDIO_SINK@ "$(awk -v p="$pct" 'BEGIN{printf "%.2f", p/100}')"
+            echo "Default sink volume set to ${pct}%"
+            ;;
+        *) echo "Usage: $PROG volume [get|set N]" >&2; return 1 ;;
+    esac
+}
+
+pactl_fallback_volume() {
+    case "${1:-get}" in
+        get|"") pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1 ;;
+        set)
+            [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Usage: $PROG volume set <0-150>" >&2; return 1; }
+            pactl set-sink-volume @DEFAULT_SINK@ "${2}%" ;;
+        *) echo "Usage: $PROG volume [get|set N]" >&2; return 1 ;;
+    esac
+}
+
+cmd_mute() {
+    local be; be=$(audio_backend)
+    case "${1:-toggle}" in
+        toggle)
+            if [[ "$be" == wpctl ]]; then "$WPCTL" set-mute @DEFAULT_AUDIO_SINK@ toggle
+            elif [[ "$be" == pactl ]]; then pactl set-sink-mute @DEFAULT_SINK@ toggle
+            else echo "$PROG: no audio backend" >&2; return 2; fi ;;
+        get)
+            if [[ "$be" == wpctl ]]; then
+                "$WPCTL" get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -qi muted \
+                    && echo muted || echo unmuted
+            elif [[ "$be" == pactl ]]; then
+                pactl list sinks 2>/dev/null | awk '/Name: @DEFAULT_SINK@/{f=1} f&&/Mute:/{print $2; exit}'
+            else echo "$PROG: no audio backend" >&2; return 2; fi ;;
+        *) echo "Usage: $PROG mute [toggle|get]" >&2; return 1 ;;
+    esac
+}
+
+cmd_route() { # $1=sink|source $2=id-or-name
+    local be; be=$(audio_backend)
+    [[ "$be" == wpctl ]] || { echo "$PROG: switching devices requires wpctl" >&2; return 2; }
+    local kind="$1" target="$2"
+    [[ -z "$target" ]] && { echo "Usage: $PROG $kind <id|name>" >&2; return 1; }
+    # Accept a numeric id or substring of the device name.
+    local id
+    if [[ "$target" =~ ^[0-9]+$ ]]; then id="$target"; else
+        id=$(list_devices "$([[ $kind == sink ]] && echo sinks || echo sources)" \
+             | awk -F'|' -v n="$target" 'index(tolower($2),tolower(n)){print $1; exit}')
+    fi
+    [[ -z "$id" ]] && { echo "$PROG: no $kind matching '$target'" >&2; return 1; }
+    if [[ "$kind" == sink ]]; then
+        "$WPCTL" set-default "$id" && echo "Default sink -> $id"
+    else
+        "$WPCTL" set-default "$id" && echo "Default source -> $id"
+    fi
+}
+
+case "${1:-show}" in
+    show|"")       cmd_show ;;
+    outputs)       print_table sinks; print_table sources ;;
+    inputs)        print_table sources; print_table sinks ;;
+    volume)        shift; cmd_volume "$@" ;;
+    mute)          shift; cmd_mute "$@" ;;
+    sink)          shift; cmd_route sink "$@" ;;
+    source)        shift; cmd_route source "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
