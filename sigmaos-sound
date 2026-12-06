@@ -116,10 +116,10 @@ cmd_show() {
 
 pactl_info_fallback() {
     echo "Backend: pactl (wpctl not found)"
-    pactl list sinks short 2>/dev/null | head -20
-    pactl list sources short 2>/dev/null | head -20
+    "$PACTL" list sinks short 2>/dev/null | head -20
+    "$PACTL" list sources short 2>/dev/null | head -20
     local vol
-    vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1)
+    vol=$("$PACTL" get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1)
     [[ -n "$vol" ]] && echo "Default sink volume: $vol"
     return 0
 }
@@ -148,10 +148,10 @@ cmd_volume() {
 
 pactl_fallback_volume() {
     case "${1:-get}" in
-        get|"") pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1 ;;
+        get|"") "$PACTL" get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1 ;;
         set)
             [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Usage: $PROG volume set <0-150>" >&2; return 1; }
-            pactl set-sink-volume @DEFAULT_SINK@ "${2}%" ;;
+            "$PACTL" set-sink-volume @DEFAULT_SINK@ "${2}%" ;;
         *) echo "Usage: $PROG volume [get|set N]" >&2; return 1 ;;
     esac
 }
@@ -161,14 +161,14 @@ cmd_mute() {
     case "${1:-toggle}" in
         toggle)
             if [[ "$be" == wpctl ]]; then "$WPCTL" set-mute @DEFAULT_AUDIO_SINK@ toggle
-            elif [[ "$be" == pactl ]]; then pactl set-sink-mute @DEFAULT_SINK@ toggle
+            elif [[ "$be" == pactl ]]; then "$PACTL" set-sink-mute @DEFAULT_SINK@ toggle
             else echo "$PROG: no audio backend" >&2; return 2; fi ;;
         get)
             if [[ "$be" == wpctl ]]; then
                 "$WPCTL" get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -qi muted \
                     && echo muted || echo unmuted
             elif [[ "$be" == pactl ]]; then
-                pactl list sinks 2>/dev/null | awk '/Name: @DEFAULT_SINK@/{f=1} f&&/Mute:/{print $2; exit}'
+                "$PACTL" list sinks 2>/dev/null | awk '/Name: @DEFAULT_SINK@/{f=1} f&&/Mute:/{print $2; exit}'
             else echo "$PROG: no audio backend" >&2; return 2; fi ;;
         *) echo "Usage: $PROG mute [toggle|get]" >&2; return 1 ;;
     esac
