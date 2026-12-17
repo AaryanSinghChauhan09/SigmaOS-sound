@@ -26,3 +26,7 @@ bash -n sigmaos-sound
 - Fail-fast errors; secure defaults. Mutating commands go through
   wpctl/pactl only — never write to PipeWire/PulseAudio sockets directly.
 - Component manifest: `COMPONENT.toml`. Interconnect: `tools-sigmaos.sh`.
+
+## Repository Skill
+
+- Read `.agents/skills/sigmaos-sound-maintenance/SKILL.md` before changing code, tests, manifests, or documentation.
