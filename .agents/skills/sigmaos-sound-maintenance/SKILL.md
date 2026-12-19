@@ -1,6 +1,6 @@
 ---
 name: sigmaos-sound-maintenance
-description: Maintain SigmaOS-sound (sigmaos): PipeWire/PulseAudio volume and device control — sinks, sources, mute, per-device levels (pavucontrol/KDE-volume-style CLI; wpctl preferred, pactl fallback).
+description: "Maintain SigmaOS-sound (sigmaos): PipeWire/PulseAudio volume and device control — sinks, sources, mute, per-device levels (pavucontrol/KDE-volume-style CLI; wpctl preferred, pactl fallback)."
 ---
 
 # SigmaOS-sound Maintenance & Parity Skill
