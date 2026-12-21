@@ -33,6 +33,18 @@ Per-application stream volumes; GUI panel frontend
 
 bash -n clean; device table, volume get, mute get verified against live wpctl/PipeWire session
 
+## Quick start
+
+```sh
+./sigmaos-sound --help
+```
+
+## What's next
+
+- Declared next milestone: Per-application stream volumes; GUI panel frontend
+- Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
+
 ## Build & Test
 
 ```sh
