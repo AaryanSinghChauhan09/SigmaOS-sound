@@ -4,7 +4,7 @@ PipeWire/PulseAudio volume and device control — sinks, sources, mute, per-devi
 
 ## Overview
 
-`SigmaOS-sound` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-sound` — PipeWire/PulseAudio volume and device control — sinks, sources, mute, per-device levels (pavucontrol/KDE-volume-style CLI; wpctl preferred, pactl fallback). It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
