@@ -60,3 +60,16 @@ Architectural and reliability patterns inspired by mature open-source components
 1. Achieve full Wayland protocol / XDG Desktop Portal compliance with non-blocking IPC and hot-reloadable configuration (Hyprland/Waybar pattern).
 2. Ensure complete keyboard-first navigation, high-contrast themes, and AT-SPI2 screen-reader coverage.
 3. Add headless Wayland/PipeWire integration tests for window/audio routing and latency bounds.
+
+<!-- sigmaos-whats-next:begin -->
+
+## What's next
+
+- **Declared maturity:** `Stable`
+- **Next milestone:** Per-application stream volumes; GUI panel frontend
+- **Test evidence:** bash -n clean; device table, volume get, mute get verified against live wpctl/PipeWire session
+- Declared next milestone: Per-application stream volumes; GUI panel frontend
+- Regression-watch: keep parity audits green, respond to fleet issues, and document behavior changes in `wiki/`.
+- Agent entry points: `AGENTS.md` (rules), `STATUS.md` (current state + fleet connections), `COMPONENT.toml` (contract), `wiki/` (full docs).
+
+<!-- sigmaos-whats-next:end -->
