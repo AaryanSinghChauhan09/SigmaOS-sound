@@ -1,6 +1,7 @@
 ## SigmaOS-sound
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-sound — Development Plan
 - [sound_Wiki](sound_Wiki.md) — SigmaOS-sound Component Wiki
 
 ## Fleet
